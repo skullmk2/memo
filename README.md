@@ -15,6 +15,7 @@
 
 ## 구조
 - 메모 `users/{uid}/memos/{id}`: `text, created, by, dev, push, files[], todo, deletedAt`
+- 모양: 붙임쪽지·말풍선·줄노트. `index.html` 의 `[data-look=...]` 스타일, 고른 값은 기기마다 localStorage `memo_look`
 - 설정 `meta/memoState`, 푸시 기기 `meta/memoPush` (할일 푸시와 별개)
 - 파일: 조각으로 `uploads/` 에 올림 → Apps Script 가 드라이브 '메모 파일' 폴더로 옮기고 조각은 지움. 열 때도 Apps Script 가 꺼내줌
 - 삭제: `deletedAt` 표시 → 30일 뒤 Apps Script 가 메모와 파일을 정리

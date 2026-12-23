@@ -13,6 +13,7 @@ let memos = [], full = false, limitN = PAGE, loaded = false, fromCache = true;
 let settings = {}, tokens = [], worker = {}, push = 'off';
 let atts = [], sending = 0;
 const progress = {}, opened = new Set();
+let look = document.documentElement.dataset.look, sel = '';      // 모양(post·chat·line), 메뉴를 연 메모
 let jumpTo = readHash();
 
 /* ---------- 목록 ---------- */
@@ -25,6 +26,7 @@ function dayLabel(t) {
   return (d.getFullYear() !== now.getFullYear() ? d.getFullYear() + '년 ' : '') + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + '일월화수목금토'[d.getDay()] + '요일';
 }
 const timeLabel = t => new Date(t).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
+const shortDay = t => { const l = dayLabel(t); return l === '오늘' ? '' : l.replace(/ .요일$/, ''); };
 const sizeLabel = n => n >= 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB';
 function linkify(s) {
   let out = '', last = 0;
@@ -41,63 +43,115 @@ function fileState(m, f) {
   if (progress[m.id] != null) return '올리는 중 ' + progress[m.id] + '%';
   return Date.now() - m.created > 15 * 60000 ? '아직 저장 안 됨' : '저장하는 중';
 }
+const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const IC = {
+  pc: svg('<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M9 20h6"/>'), ph: svg('<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>'),
+  copy: svg('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>'), ok: svg('<path d="m5 13 4.5 4.5L19 7"/>'),
+  todo: svg('<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/>'), del: svg('<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>'),
+  file: svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"/>')
+};
+const isPhone = m => !/^(PC|맥)$/.test(m.by || '');
 function memoHtml(m) {
   const pics = m.files.filter(f => isPic(f) && f.thumb), rest = m.files.filter(f => !(isPic(f) && f.thumb));
   const long = m.text.length > 700 || m.text.split('\n').length > 16;
-  const open = opened.has(m.id);
+  const open = opened.has(m.id), on = sel === m.id;
   let h = '<div class="bub">';
   if (pics.length) h += `<div class="pics ${pics.length === 1 ? 'one' : ''}">` + pics.map(f => {
     const st = fileState(m, f);
-    return `<button class="pic" data-file="${f.id}" aria-label="${esc(f.name)} 크게 보기"><img src="${esc(f.thumb)}" alt="">${st ? `<i>${st}</i>` : ''}</button>`;
+    return `<button class="pic" data-file="${f.id}" aria-label="${esc(f.name)} 크게 보기"><img src="${esc(f.thumb)}" ${f.w ? `width="${f.w}" height="${f.h}"` : ''} alt="">${st ? `<i>${st}</i>` : ''}</button>`;
   }).join('') + '</div>';
-  if (rest.length) h += '<div class="files">' + rest.map(f => `<button class="file" data-file="${f.id}">
-    <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"/></svg>
+  if (rest.length) h += '<div class="files">' + rest.map(f => `<button class="file" data-file="${f.id}">${IC.file}
     <span><b>${esc(f.name)}</b><small>${[sizeLabel(f.size), fileState(m, f)].filter(Boolean).join(', ')}</small></span></button>`).join('') + '</div>';
   if (m.text) h += `<div class="txt ${long && !open ? 'cut' : ''}">${linkify(m.text)}</div>` + (long ? `<button class="link more" data-act="more">${open ? '접기' : '더 보기'}</button>` : '');
-  h += '</div><div class="meta"><span>' + esc(m.by) + ' ' + timeLabel(m.created) + (m.pending ? ', 보내는 중' : '') + '</span>'
-    + (m.text ? '<button class="act copy" data-act="copy">복사</button>' : '')
-    + `<button class="act" data-act="todo">${m.todo ? '✓ ' + esc(m.todo) + '로 보냄' : '할일로'}</button>`
-    + '<button class="act" data-act="del">삭제</button></div>';
+  if (m.todo && look === 'line') h += `<div class="tag-l">✓ ${esc(m.todo)}로 보냄</div>`;
+  h += '</div>';
+  // 쪽지는 날짜 구분줄이 없어서 오늘이 아니면 날짜를 적고, 메뉴를 열면 시각까지 보여줌
+  const day = look === 'post' ? shortDay(m.created) : '', time = timeLabel(m.created);
+  const when = m.pending ? '보내는 중' : day && !on ? day : (day ? day + ' ' : '') + time;
+  h += `<div class="meta"><button class="tm" data-act="menu" aria-expanded="${on}" aria-label="${esc(m.by)}에서 ${esc(day)} ${time}, 메뉴">${look === 'chat' ? '' : isPhone(m) ? IC.ph : IC.pc}<span>${when}</span></button>`
+    + (m.todo && look !== 'line' ? `<span class="tag">${look === 'chat' ? '✓ ' : IC.todo}${esc(m.todo)}</span>` : '') + '</div>';
+  if (m.text && look !== 'chat') h += `<button class="cp" data-act="copy" aria-label="복사" title="복사">${IC.copy}</button>`;
+  if (on) h += '<div class="menu-w"><div class="menu">' + (m.text && look === 'chat' ? `<button data-act="copy">${IC.copy}복사</button>` : '')
+    + `<button data-act="todo">${IC.todo}할일로</button><button data-act="del">${IC.del}삭제</button></div></div>`;
   return h;
 }
 const nodes = new Map();
+const newestTop = () => look !== 'chat';
+function atNew() { const b = $('list'); return newestTop() ? b.scrollTop < 60 : b.scrollHeight - b.scrollTop - b.clientHeight < 80; }
 function render() {
-  const box = $('list'), wrap = $('msgs');
-  const nearEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
-  const fromEnd = box.scrollHeight - box.scrollTop;
-  const list = memos.filter(m => !m.deletedAt).sort((a, b) => a.created - b.created);
-  const want = [];
-  if (full) want.push(['older', '', '<button class="link">이전 메모 더 보기</button>', 'day']);
+  const box = $('list'), wrap = $('msgs'), top = newestTop();
+  const near = atNew(), edge = box.getBoundingClientRect().top;
+  // 읽던 자리: 화면 맨 위에 걸친 메모를 기억해 뒀다가 그대로 맞춤
+  const hold = [...wrap.children].find(e => e.dataset.id && e.getBoundingClientRect().bottom > edge + 1), holdY = hold && hold.getBoundingClientRect().top;
+  const list = memos.filter(m => !m.deletedAt).sort((a, b) => top ? b.created - a.created : a.created - b.created);
+  const newest = list.length ? list[top ? 0 : list.length - 1].id : '';
+  const today = dayKey(new Date());
+  $('ttl').textContent = look === 'line' ? (new Date().getMonth() + 1) + '월 ' + new Date().getDate() + '일' : '메모';
+  const want = [], older = ['older', '', '<button class="link">이전 메모 더 보기</button>', 'day'];
+  if (full && !top) want.push(older);
   if (!list.length && loaded) want.push(['empty', '', '아직 메모가 없어요.<br>여기에 남기면 로그인한 모든 기기에 바로 떠요.', 'empty']);
-  let day = '';
+  let day = look === 'line' ? today : '', prevDev = '';
   list.forEach(m => {
     const k = dayKey(new Date(m.created));
-    if (k !== day) { day = k; want.push(['d' + k, '', dayLabel(m.created), 'day']); }
-    want.push([m.id, m.id, memoHtml(m), 'm' + (m.dev === FB.devId ? ' mine' : '')]);
+    if (look !== 'post' && k !== day) { day = k; prevDev = ''; want.push(['d' + k, '', dayLabel(m.created), 'day']); }
+    want.push([m.id, m.id, memoHtml(m), 'm' + (m.dev === FB.devId ? ' mine' : '') + (isPhone(m) ? ' ph' : '') + (prevDev && prevDev !== m.dev ? ' turn' : '') + (sel === m.id ? ' sel' : '')]);
+    prevDev = m.dev;
   });
+  if (full && top) want.push(older);
   const keep = new Set(want.map(w => w[0]));
   nodes.forEach((n, k) => { if (!keep.has(k)) { n.el.remove(); nodes.delete(k); } });
   let prev = null, added = false;
   want.forEach(([k, id, html, cls]) => {
     let n = nodes.get(k);
-    if (!n) { n = { el: document.createElement('div'), html: null }; n.el.className = cls; if (id) { n.el.dataset.id = id; added = id === list[list.length - 1].id; } nodes.set(k, n); }
-    if (n.html !== html) { n.el.innerHTML = html; n.html = html; }
+    if (!n) { n = { el: document.createElement('div'), html: null, cls: '' }; if (id) { n.el.dataset.id = id; added = added || id === newest; } nodes.set(k, n); }
+    if (n.cls !== cls) { n.el.className = cls; n.cls = cls; }
+    if (n.html !== html) {
+      const focus = n.el.contains(document.activeElement) && document.activeElement.dataset.act === 'menu';
+      n.el.innerHTML = html; n.html = html;
+      if (focus) n.el.querySelector('.tm').focus({ preventScroll: true });
+    }
     const next = prev ? prev.nextSibling : wrap.firstChild;
     if (next !== n.el) wrap.insertBefore(n.el, next);
     prev = n.el;
   });
-  if (render.older) { box.scrollTop = box.scrollHeight - fromEnd; render.older = false; }
-  else if (nearEnd || render.stick) { toBottom(); render.stick = false; }
-  else if (added) $('newPill').hidden = false;
+  layout();
+  const keepPlace = () => { if (hold && hold.isConnected) box.scrollTop += hold.getBoundingClientRect().top - holdY; };
+  if (render.older) { keepPlace(); render.older = false; }
+  else if (render.stick || (near && (!top || added))) { toNew(); render.stick = false; }
+  else if (!near) { keepPlace(); if (added) $('newPill').hidden = false; }
   if (jumpTo && nodes.has(jumpTo)) { const id = jumpTo; jumpTo = ''; setTimeout(() => highlight(id), 60); }
   renderSync();
 }
-function toBottom(smooth) {
+/** 붙임쪽지: 높이가 다른 쪽지를 빈틈없이 채우기 */
+function layout() {
+  const els = [...$('msgs').children];
+  if (look !== 'post') { els.forEach(e => { e.style.gridRowEnd = ''; }); return; }
+  const gap = innerWidth >= 700 ? 16 : 12;
+  const hs = els.map(e => e.getBoundingClientRect().height);
+  els.forEach((e, i) => { const v = 'span ' + Math.ceil((hs[i] + gap) / 4); if (e.style.gridRowEnd !== v) e.style.gridRowEnd = v; });
+}
+let layW = 0;
+new ResizeObserver(() => { const w = $('msgs').clientWidth; if (w !== layW) { layW = w; layout(); } }).observe($('msgs'));
+function toNew(smooth) {
   const b = $('list');
-  b.scrollTo({ top: b.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+  b.scrollTo({ top: newestTop() ? 0 : b.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
   $('newPill').hidden = true;
 }
-$('list').addEventListener('scroll', () => { const b = $('list'); if (b.scrollHeight - b.scrollTop - b.clientHeight < 40) $('newPill').hidden = true; }, { passive: true });
+$('list').addEventListener('scroll', () => { if (atNew()) $('newPill').hidden = true; }, { passive: true });
+
+/* ---------- 모양 ---------- */
+const BAR = { post: ['#d5dcd8', '#1b1f1d'], chat: ['#ffffff', '#121214'], line: ['#ffffff', '#17202a'] };
+function setLook(v) {
+  look = v; ls.set('memo_look', v); document.documentElement.dataset.look = v;
+  document.querySelectorAll('meta[name=theme-color]').forEach((m, i) => { m.content = BAR[v][i]; });
+  sel = ''; $('newPill').hidden = true; render.stick = true; render(); grow();
+}
+function select(id) {
+  sel = sel === id ? '' : id; render();
+  const n = sel && nodes.get(sel);
+  if (n) n.el.scrollIntoView({ block: 'nearest' });
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && sel && !document.querySelector('dialog[open]')) select(sel); });
 function highlight(id) {
   const n = nodes.get(id); if (!n) return;
   n.el.scrollIntoView({ block: 'center' });
@@ -112,16 +166,22 @@ function renderSync() {
 window.addEventListener('online', renderSync); window.addEventListener('offline', renderSync);
 
 $('msgs').addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return;
-  const el = b.closest('[data-id]');
+  const b = e.target.closest('button'), el = e.target.closest('[data-id]');
+  if (!b) {
+    if (e.target.closest('a') || String(getSelection())) return;      // 링크 열기, 글자 선택은 그대로
+    if (el) select(el.dataset.id); else if (sel) select(sel);
+    return;
+  }
   if (!el) { render.older = true; limitN += PAGE; FB.listen(limitN); return; }
   const m = memos.find(x => x.id === el.dataset.id); if (!m) return;
   if (b.dataset.file) return openFile(m, m.files.find(f => f.id === b.dataset.file));
   const a = b.dataset.act;
   if (a === 'copy') copy(m.text, b);
+  else if (a === 'menu') select(m.id);
   else if (a === 'todo') openTodo(m);
   else if (a === 'more') { opened.has(m.id) ? opened.delete(m.id) : opened.add(m.id); render(); }
   else if (a === 'del') {
+    sel = '';
     FB.remove(m.id).catch(fail('지우지 못했어요'));
     toast('메모를 지웠어요', '되돌리기', () => FB.restore(m.id).catch(fail('되돌리지 못했어요')), true);
   }
@@ -133,7 +193,9 @@ async function copy(text, btn) {
     const ok = document.execCommand('copy'); t.remove();
     if (!ok) return toast('복사하지 못했어요');
   }
-  btn.textContent = '복사됨'; setTimeout(() => { if (btn.isConnected) btn.textContent = '복사'; }, 1400);
+  const icon = btn.classList.contains('cp'), old = btn.dataset.old || (btn.dataset.old = btn.innerHTML);
+  btn.innerHTML = IC.ok + (icon ? '' : '복사됨'); if (icon) btn.setAttribute('aria-label', '복사됨');
+  clearTimeout(btn.t); btn.t = setTimeout(() => { btn.innerHTML = old; if (icon) btn.setAttribute('aria-label', '복사'); }, 1400);
 }
 
 /* ---------- 알림 막대 ---------- */
@@ -144,7 +206,7 @@ function toast(text, label, fn, stay) {
   const bs = t.querySelectorAll('button');
   if (label) bs[0].onclick = () => { t.hidden = true; fn(); };
   if (stay) bs[bs.length - 1].onclick = () => { t.hidden = true; };
-  t.style.bottom = Math.max(20, window.innerHeight - $('comp').getBoundingClientRect().top + 10) + 'px';
+  t.style.bottom = Math.max(20, window.innerHeight - (look === 'line' ? $('app').getBoundingClientRect().bottom - 10 : $('comp').getBoundingClientRect().top - 10)) + 'px';
   t.hidden = false;
   if (!stay) toastT = setTimeout(() => { t.hidden = true; }, 3500);
 }
@@ -287,6 +349,11 @@ async function openTodo(m) {
 }
 
 /* ---------- 설정 ---------- */
+const LOOKS = [
+  ['post', '붙임쪽지', '<rect width="90" height="72" fill="#d5dcd8"/><path d="M8 9h34v19l-5 5H8zM8 38h34v20l-5 5H8z" fill="#ffe27a"/><path d="M48 9h34v27l-5 5H48z" fill="#bfe0f5"/><path d="M48 46h34v12l-5 5H48z" fill="#ffe27a"/>'],
+  ['chat', '말풍선', '<rect width="90" height="72" fill="#fff"/><rect x="8" y="10" width="42" height="13" rx="6.5" fill="#e4e4e8"/><rect x="34" y="29" width="48" height="13" rx="6.5" fill="#ffc2cf"/><rect x="8" y="48" width="32" height="13" rx="6.5" fill="#e4e4e8"/>'],
+  ['line', '줄노트', '<rect width="90" height="72" fill="#fff"/><path d="M0 18h90v1H0zM0 36h90v1H0zM0 54h90v1H0z" fill="#b9cadb"/><path d="M22 0h1.5v72H22z" fill="#f0a3a3"/><path d="M30 8h34v3H30zM30 26h44v3H30zM30 44h26v3H30zM30 62h38v3H30z" fill="#16283c"/>']
+];
 let setOpen = false;
 $('dlg').addEventListener('close', () => { setOpen = false; });
 function openSettings() { setOpen = true; renderSettings(); }
@@ -303,6 +370,8 @@ function workerText() {
 function renderSettings() {
   const mode = settings.alert || 'ask', w = workerText();
   dialog('설정', `${w ? `<h3>확인이 필요해요</h3><p>${esc(w)}</p>` : ''}
+    <h3>모양</h3><div class="looks">${LOOKS.map(([v, l, d]) => `<label><input type="radio" name="look" value="${v}" ${look === v ? 'checked' : ''}><svg viewBox="0 0 90 72" aria-hidden="true">${d}</svg><span>${l}</span></label>`).join('')}</div>
+    <p>이 기기에만 적용돼요.</p>
     <h3>이 기기 (${esc(FB.device)})</h3><p>${PUSH_TEXT[push]}</p>
     <div class="row">${push === 'off' ? '<button class="btn pri" data-s="on">알림 받기</button>' : ''}${push === 'on' ? '<button class="btn" data-s="test">테스트 알림</button><button class="btn" data-s="off">알림 끄기</button>' : ''}</div>
     <h3>메모를 보낼 때 알림</h3>
@@ -311,7 +380,7 @@ function renderSettings() {
     <h3>알림 받는 기기</h3><p>${tokens.length ? tokens.map(t => esc(t.device) + (t.dev === FB.devId ? ' (이 기기)' : '')).join(', ') : '아직 없어요'}</p>
     <h3>계정</h3><p>${esc(FB.email())}</p><div class="row"><button class="btn" data-s="logout">로그아웃</button></div>`);
 }
-$('dlgB').addEventListener('change', e => { if (e.target.name === 'al') { settings.alert = e.target.value; renderBell(); FB.saveSettings({ alert: e.target.value }).catch(fail('저장하지 못했어요')); } });
+$('dlgB').addEventListener('change', e => { if (e.target.name === 'look') return setLook(e.target.value); if (e.target.name === 'al') { settings.alert = e.target.value; renderBell(); FB.saveSettings({ alert: e.target.value }).catch(fail('저장하지 못했어요')); } });
 $('dlgB').addEventListener('click', async e => {
   const s = e.target.dataset && e.target.dataset.s; if (!s) return;
   e.target.disabled = true;
@@ -354,7 +423,7 @@ $('lgReset').onclick = () => {
 /* ---------- 키보드가 올라오면 화면 높이 맞추기 ---------- */
 const vv = window.visualViewport;
 function fit() {
-  const b = $('list'), end = b.scrollHeight - b.scrollTop - b.clientHeight < 80;
+  const b = $('list'), end = !newestTop() && atNew();
   document.documentElement.style.setProperty('--h', vv.height + 'px');
   $('app').style.transform = vv.offsetTop ? `translateY(${vv.offsetTop}px)` : '';
   $('app').classList.toggle('kb', window.innerHeight - vv.height > 120);
@@ -365,12 +434,14 @@ if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit)
 /* ---------- 시작 ---------- */
 function boot() {
   if (vv) fit();
+  document.querySelectorAll('meta[name=theme-color]').forEach((m, i) => { m.content = BAR[look][i]; });
   inp.value = ls.get('memo_draft'); grow(); renderBell();
   FB.onAuth(async user => {
     $('login').hidden = !!user;
     if (!user) { FB.stop(); memos = []; loaded = false; full = false; tokens = []; render(); renderNote(); return; }
     FB.start({
-      onMemos(list, st) { memos = list; full = st.full; fromCache = st.fromCache; if (!loaded && (list.length || !st.fromCache)) { loaded = true; render.stick = true; renderNote(); } render(); },
+      onMemos(list, st) { memos = list; full = st.full; fromCache = st.fromCache; if (!loaded && (list.length || !st.fromCache)) { loaded = true; render.stick = true; renderNote(); }
+        if (list.some(m => !m.deletedAt) && !ls.get('memo_tip')) { ls.set('memo_tip', '1'); toast('메모를 누르면 할일로 보내거나 지울 수 있어요'); } render(); },
       onSettings(s) { settings = s; renderBell(); if (setOpen) renderSettings(); },
       onPush(t) { tokens = t; if (setOpen) renderSettings(); },
       onWorker(w) { worker = w; if (setOpen) renderSettings(); },
