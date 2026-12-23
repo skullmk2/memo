@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>메모</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="메모">
+<meta name="theme-color" content="#f3f4f6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#15171a" media="(prefers-color-scheme: dark)">
+<style>
+  :root { --bg:#f3f4f6; --card:#fff; --text:#1b1e23; --sub:#6d737d; --line:#e0e3e8; --accent:#2f5d8c; --on-accent:#fff;
+    --mine:#dce8f4; --danger:#c0392b; --hit:#ffe9a8; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#15171a; --card:#22252a; --text:#eceef1; --sub:#969ca6; --line:#33373e; --accent:#8bb8e6; --on-accent:#12202e;
+      --mine:#26394c; --danger:#ef7d6f; --hit:#5a4a1c; }
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  [hidden] { display:none !important; }
+  html, body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--text); font-size:16px;
+    font-family:-apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Malgun Gothic", sans-serif; }
+  button, input, textarea { font:inherit; color:inherit; }
+  button { cursor:pointer; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+
+  #app { position:fixed; left:0; right:0; top:0; height:var(--h, 100%); display:flex; flex-direction:column; }
+  .in { width:100%; max-width:720px; margin:0 auto; }
+  header { border-bottom:1px solid var(--line); padding-top:env(safe-area-inset-top); }
+  header .in { display:flex; align-items:center; padding:8px 8px 8px 16px; gap:8px; }
+  h1 { font-size:19px; margin:0; }
+  #sync { flex:1; font-size:13px; color:var(--sub); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ib { width:44px; height:44px; border:0; background:none; border-radius:12px; display:grid; place-items:center; color:var(--sub); flex:none; padding:0; }
+  .ib.on { color:var(--accent); }
+  .btn { border:1px solid var(--line); background:var(--card); border-radius:12px; padding:11px 14px; font-size:15px; }
+  .btn.pri { background:var(--accent); border-color:var(--accent); color:var(--on-accent); font-weight:600; }
+  .btn:disabled { opacity:.45; cursor:default; }
+  .link { border:0; background:none; color:var(--accent); padding:10px; font-size:14px; }
+
+  .note { background:var(--card); border-bottom:1px solid var(--line); font-size:14px; line-height:1.45; }
+  .note .in { display:flex; align-items:center; gap:8px; padding:8px 8px 8px 16px; }
+  .note span { flex:1; }
+  .note .btn { padding:8px 12px; font-size:14px; white-space:nowrap; }
+
+  #list { flex:1; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; }
+  #msgs { padding:12px 14px 16px; display:flex; flex-direction:column; min-height:100%; }
+  #msgs > :first-child { margin-top:auto; }
+  .day { text-align:center; font-size:13px; color:var(--sub); margin:14px 0 10px; }
+  .m { max-width:min(86%, 560px); margin:0 0 12px; align-self:flex-start; min-width:0; }
+  .m.mine { align-self:flex-end; }
+  .bub { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:10px 13px; width:fit-content; max-width:100%; }
+  .mine .bub { margin-left:auto; background:var(--mine); border-color:transparent; }
+  .m.hit .bub { background:var(--hit); }
+  .txt { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.5; }
+  .txt.cut { display:-webkit-box; -webkit-line-clamp:14; -webkit-box-orient:vertical; overflow:hidden; }
+  .txt a { color:var(--accent); }
+  .more { padding:6px 0 0; }
+  .meta { display:flex; align-items:center; font-size:12.5px; color:var(--sub); margin-top:1px; padding-left:6px; flex-wrap:wrap; }
+  .mine .meta { justify-content:flex-end; padding:0 0 0 6px; }
+  .meta > span { margin-right:4px; }
+  .act { border:0; background:none; color:var(--sub); font-size:13px; padding:9px 8px; border-radius:8px; }
+  .act.copy { color:var(--accent); font-weight:600; }
+  @media (hover:hover) { .act:hover, .ib:hover { background:var(--line); } }
+
+  .pics { display:grid; grid-template-columns:repeat(auto-fill, minmax(110px, 1fr)); gap:6px; width:min(100%, 360px); }
+  .pics.one { display:block; width:auto; }
+  .pic { border:0; padding:0; background:var(--line); border-radius:10px; overflow:hidden; position:relative; display:block; width:100%; aspect-ratio:1; }
+  .pics.one .pic { width:auto; aspect-ratio:auto; max-width:100%; }
+  .pic img { width:100%; height:100%; object-fit:cover; display:block; }
+  .pics.one .pic img { width:auto; height:auto; max-width:100%; max-height:300px; }
+  .pic i { position:absolute; left:0; right:0; bottom:0; font-style:normal; font-size:12px; color:#fff; background:rgba(0,0,0,.6); padding:3px 6px; }
+  .file { display:flex; align-items:center; gap:10px; width:100%; border:0; background:none; padding:6px 0; text-align:left; min-height:44px; }
+  .file b { display:block; font-weight:600; font-size:15px; overflow-wrap:anywhere; }
+  .file small { color:var(--sub); font-size:12.5px; }
+  .pics + .txt, .files + .txt, .pics + .files { margin-top:8px; }
+
+  .empty { margin:auto; text-align:center; color:var(--sub); line-height:1.6; font-size:15px; padding:20px; }
+  #newPill { position:absolute; left:50%; transform:translateX(-50%); bottom:100%; margin-bottom:10px; background:var(--accent); color:var(--on-accent);
+    border:0; border-radius:20px; padding:9px 16px; font-size:14px; }
+
+  #comp { position:relative; border-top:1px solid var(--line); background:var(--card); padding-bottom:env(safe-area-inset-bottom); }
+  .kb #comp { padding-bottom:0; }
+  #comp form { display:flex; align-items:flex-end; padding:6px 8px; }
+  #inp { flex:1; min-width:0; border:0; background:none; resize:none; padding:10px 6px; line-height:24px; max-height:38vh; outline:none; font-size:16px; }
+  #sendBtn { background:var(--accent); color:var(--on-accent); margin-left:4px; }
+  #sendBtn:disabled { opacity:.4; }
+  #atts { display:flex; flex-wrap:wrap; gap:8px; padding:10px 14px 0; }
+  .att { display:flex; align-items:center; gap:6px; background:var(--bg); border-radius:10px; padding-left:8px; font-size:13.5px; max-width:240px; }
+  .att img { width:34px; height:34px; object-fit:cover; border-radius:6px; }
+  .att span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .att button { width:38px; height:42px; border:0; background:none; color:var(--sub); flex:none; }
+  #drop { position:absolute; inset:10px; border:2px dashed var(--accent); border-radius:18px; background:var(--bg); opacity:.95; display:grid; place-items:center;
+    font-size:18px; color:var(--accent); z-index:5; pointer-events:none; }
+
+  #toast { position:fixed; left:50%; bottom:84px; transform:translateX(-50%); background:#26292e; color:#fff; border-radius:14px;
+    display:flex; align-items:center; font-size:14.5px; z-index:40; max-width:calc(100% - 28px); padding:0 4px 0 16px; }
+  #toast span { padding:12px 12px 12px 0; }
+  #toast button { border:0; background:none; color:#a9d0f7; font-weight:600; padding:12px; white-space:nowrap; }
+
+  dialog { border:0; padding:0; color:var(--text); background:var(--card); border-radius:20px; width:min(440px, calc(100% - 28px)); max-height:86%; }
+  dialog::backdrop { background:rgba(0,0,0,.45); }
+  .dh { display:flex; align-items:center; justify-content:space-between; padding:8px 8px 0 20px; }
+  .dh h2 { font-size:17px; margin:0; overflow-wrap:anywhere; }
+  .db { padding:4px 20px 22px; }
+  .db h3 { font-size:14px; margin:20px 0 8px; }
+  .db h3:first-child { margin-top:8px; }
+  .db p { font-size:14px; color:var(--sub); line-height:1.5; margin:6px 0; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; }
+  .opt { display:flex; align-items:center; gap:10px; padding:10px 0; font-size:15px; }
+  .opt input { width:19px; height:19px; accent-color:var(--accent); margin:0; }
+  #view { width:min(900px, calc(100% - 20px)); }
+  #view img { display:block; max-width:100%; max-height:62vh; margin:10px auto; border-radius:8px; }
+  #login { position:fixed; inset:0; z-index:30; background:var(--bg); display:grid; place-items:center; padding:24px; }
+  #login form { width:100%; max-width:340px; }
+  #login h1 { font-size:24px; }
+  #login p { color:var(--sub); font-size:14.5px; line-height:1.5; margin:6px 0 20px; }
+  #login input { width:100%; border:1px solid var(--line); background:var(--card); border-radius:12px; padding:13px 12px; margin-bottom:10px; font-size:16px; }
+  #login .btn { width:100%; padding:13px; }
+  #lgErr { color:var(--danger); font-size:14px; min-height:22px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header><div class="in">
+    <h1>메모</h1><span id="sync" role="status"></span>
+    <button class="ib" onclick="openSettings()" aria-label="설정"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></button>
+  </div></header>
+  <div class="note" id="note" hidden><div class="in"><span id="noteText"></span><button class="btn" id="noteBtn"></button>
+    <button class="ib" id="noteX" aria-label="닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div></div>
+  <main id="list"><div class="in" id="msgs"></div></main>
+  <div id="comp"><div class="in">
+    <button id="newPill" hidden onclick="toBottom(true)">새 메모 보기 ↓</button>
+    <div id="atts" hidden></div>
+    <form id="form">
+      <button type="button" class="ib" onclick="$('pick').click()" aria-label="사진·파일 붙이기"><svg viewBox="0 0 24 24"><path d="M21 11.5 12.4 20a5.5 5.5 0 0 1-7.8-7.8l8.6-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.5a1.8 1.8 0 0 1-2.6-2.6l7.9-7.8"/></svg></button>
+      <textarea id="inp" rows="1" placeholder="메모 남기기" aria-label="메모"></textarea>
+      <button type="button" class="ib" id="bell" onclick="toggleBell()"></button>
+      <button class="ib" id="sendBtn" aria-label="보내기" disabled><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+    </form>
+    <input type="file" id="pick" multiple hidden>
+  </div></div>
+  <div id="drop" hidden>여기에 놓으면 붙어요</div>
+</div>
+
+<div id="login" hidden><form id="lgForm">
+  <h1>메모</h1>
+  <p>할일 앱에서 쓰는 이메일과 비밀번호로 로그인하세요. 이 기기에서는 처음 한 번만 하면 돼요.</p>
+  <input type="email" id="lgEmail" placeholder="이메일" aria-label="이메일" autocomplete="username" required>
+  <input type="password" id="lgPw" placeholder="비밀번호" aria-label="비밀번호" autocomplete="current-password" required>
+  <div id="lgErr" role="alert"></div>
+  <button class="btn pri" id="lgBtn">로그인</button>
+  <div style="text-align:center;margin-top:8px"><button type="button" class="link" id="lgReset">비밀번호 재설정 메일 받기</button></div>
+</form></div>
+
+<dialog id="dlg"><div class="dh"><h2 id="dlgT"></h2><button class="ib" onclick="$('dlg').close()" aria-label="닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><div class="db" id="dlgB"></div></dialog>
+<dialog id="view"><div class="dh"><h2 id="vT"></h2><button class="ib" onclick="$('view').close()" aria-label="닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><div class="db" id="vB"></div></dialog>
+<div id="toast" role="status" hidden></div>
+
+<script src="app.js"></script>
+<script type="module" src="fb.bundle.js"></script>
+</body>
+</html>
