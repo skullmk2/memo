@@ -51,6 +51,18 @@ const IC = {
   file: svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"/>')
 };
 const isPhone = m => !/^(PC|맥)$/.test(m.by || '');
+// 서버 저장이 늦어질 때만 '보내는 중' 표시 (금방 끝나면 안 보여줌)
+const SLOW = 3000, waiting = new Map();
+let slowT = 0;
+function trackPending() {
+  const now = Date.now(), live = new Set(memos.filter(m => m.pending).map(m => m.id));
+  waiting.forEach((t, id) => { if (!live.has(id)) waiting.delete(id); });
+  live.forEach(id => { if (!waiting.has(id)) waiting.set(id, now); });
+  const left = [...waiting.values()].map(t => t + SLOW - now).filter(n => n > 0);
+  clearTimeout(slowT);
+  if (left.length) slowT = setTimeout(render, Math.min(...left) + 20);
+}
+const isSlow = m => m.pending && Date.now() - (waiting.get(m.id) || Date.now()) >= SLOW;
 function memoHtml(m) {
   const pics = m.files.filter(f => isPic(f) && f.thumb), rest = m.files.filter(f => !(isPic(f) && f.thumb));
   const long = m.text.length > 700 || m.text.split('\n').length > 16;
@@ -67,7 +79,7 @@ function memoHtml(m) {
   h += '</div>';
   // 쪽지는 날짜 구분줄이 없어서 오늘이 아니면 날짜를 적고, 메뉴를 열면 시각까지 보여줌
   const day = look === 'post' ? shortDay(m.created) : '', time = timeLabel(m.created);
-  const when = m.pending ? '보내는 중' : day && !on ? day : (day ? day + ' ' : '') + time;
+  const when = isSlow(m) ? '보내는 중' : day && !on ? day : (day ? day + ' ' : '') + time;
   h += `<div class="meta"><button class="tm" data-act="menu" aria-expanded="${on}" aria-label="${esc(m.by)}에서 ${esc(day)} ${time}, 메뉴">${look === 'chat' ? '' : isPhone(m) ? IC.ph : IC.pc}<span>${when}</span></button>`
     + (m.todo && look !== 'line' ? `<span class="tag">${look === 'chat' ? '✓ ' : IC.todo}${esc(m.todo)}</span>` : '') + '</div>';
   if (m.text && look !== 'chat') h += `<button class="cp" data-act="copy" aria-label="복사" title="복사">${IC.copy}</button>`;
@@ -79,6 +91,7 @@ const nodes = new Map();
 const newestTop = () => look !== 'chat';
 function atNew() { const b = $('list'); return newestTop() ? b.scrollTop < 60 : b.scrollHeight - b.scrollTop - b.clientHeight < 80; }
 function render() {
+  trackPending();
   const box = $('list'), wrap = $('msgs'), top = newestTop();
   const near = atNew(), edge = box.getBoundingClientRect().top;
   // 읽던 자리: 화면 맨 위에 걸친 메모를 기억해 뒀다가 그대로 맞춤
